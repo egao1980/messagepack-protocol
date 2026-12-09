@@ -1,7 +1,7 @@
 (defsystem "messagepack-protocol"
   :version "0.1.0"
   :description "CLOS MessagePack encode/decode for cl-stack; same Lisp mapping as json-protocol; implements serdes-protocol :messagepack / :msgpack"
-  :author "egao1980"
+  :author "Nikolai Matiushev"
   :license "MIT"
   :depends-on ("babel" "serdes-protocol")
   :serial t
