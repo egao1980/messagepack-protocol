@@ -45,9 +45,10 @@
         (progn (write-sequence octets stream) (values))
         octets)))
 
-(defmethod backend-decode ((backend native-messagepack-backend) source &key)
+(defmethod backend-decode ((backend native-messagepack-backend) source
+                           &key (max-depth *messagepack-max-depth*))
   (declare (ignore backend))
-  (decode-messagepack (%source-octets source)))
+  (decode-messagepack (%source-octets source) :max-depth max-depth))
 
 (defun use-messagepack-backend ()
   (setf *messagepack-backend* (make-messagepack-backend)))
@@ -58,17 +59,22 @@
            :message "*messagepack-backend* is unbound — load messagepack-protocol"))
   (backend-encode *messagepack-backend* value :stream stream))
 
-(defun decode (source &key)
+(defun decode (source &key (max-depth *messagepack-max-depth*))
+  "Decode SOURCE (octet vector or binary stream). Arrays and maps nested
+deeper than MAX-DEPTH (default *MESSAGEPACK-MAX-DEPTH*, 512; NIL: no limit)
+signal MESSAGEPACK-PARSE-LIMIT-ERROR. A declared length is checked against
+the bytes left before anything is allocated. Every malformed input is a
+MESSAGEPACK-PARSE-ERROR."
   (unless *messagepack-backend*
     (error 'messagepack-parse-error
            :message "*messagepack-backend* is unbound — load messagepack-protocol"))
-  (backend-decode *messagepack-backend* source))
+  (backend-decode *messagepack-backend* source :max-depth max-depth))
 
 (defun encode-to-octets (value &key)
   (encode value))
 
-(defun decode-octets (octets &key)
-  (decode octets))
+(defun decode-octets (octets &key (max-depth *messagepack-max-depth*))
+  (decode octets :max-depth max-depth))
 
 (defun install-http-messagepack-hooks ()
   "If http-protocol is loaded, register :messagepack / :msgpack data (de)serializers."

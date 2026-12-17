@@ -36,6 +36,12 @@
            #:messagepack-serdes-backend
            #:make-messagepack-serdes-backend
            #:use-messagepack-serdes-backend
-           #:install-http-messagepack-hooks))
+           #:install-http-messagepack-hooks
+           #:messagepack-error-cause
+           #:messagepack-limit-error
+           #:messagepack-parse-limit-error
+           #:messagepack-limit-error-limit
+           #:messagepack-limit-error-value
+           #:*messagepack-max-depth*))
 
 (in-package #:messagepack-protocol)

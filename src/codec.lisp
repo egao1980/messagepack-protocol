@@ -12,6 +12,12 @@
 (defstruct (msgpack-timestamp (:constructor make-msgpack-timestamp (seconds &optional (nanoseconds 0))))
   seconds nanoseconds)
 
+(defvar *messagepack-max-depth* 512
+  "Deepest array/map nesting DECODE accepts, or NIL for no limit. Past it
+DECODE signals MESSAGEPACK-PARSE-LIMIT-ERROR. The default, 512, matches
+json-protocol's *JSON-MAX-DEPTH*; with NIL deep input can exhaust the
+control stack.")
+
 (defun %u8 (n)
   (make-array n :element-type '(unsigned-byte 8) :fill-pointer 0 :adjustable t))
 
@@ -63,27 +69,25 @@
          (loop for b across data do (%push buf b)))))))
 
 (defun %write-timestamp (buf ts)
+  "Timestamp 32 for 0 <= seconds < 2^32 with no nanoseconds, timestamp 64 for
+0 <= seconds < 2^34, timestamp 96 (signed 64-bit seconds) otherwise."
   (let ((sec (msgpack-timestamp-seconds ts))
         (nsec (msgpack-timestamp-nanoseconds ts)))
-    (cond
-      ((and (zerop nsec) (<= 0 sec #xffffffff))
-       (let ((data (make-array 4 :element-type '(unsigned-byte 8))))
-         (loop for i from 0 below 4
-               do (setf (aref data i) (ldb (byte 8 (* 8 (- 3 i))) sec)))
-         (%write-ext buf -1 data)))
-      ((<= sec #x3ffffffff)
-       (let ((data (make-array 8 :element-type '(unsigned-byte 8)))
-             (packed (logior (ash nsec 34) sec)))
-         (loop for i from 0 below 8
-               do (setf (aref data i) (ldb (byte 8 (* 8 (- 7 i))) packed)))
-         (%write-ext buf -1 data)))
-      (t
-       (let ((data (make-array 12 :element-type '(unsigned-byte 8))))
-         (loop for i from 0 below 4
-               do (setf (aref data i) (ldb (byte 8 (* 8 (- 3 i))) nsec)))
-         (loop for i from 0 below 8
-               do (setf (aref data (+ 4 i)) (ldb (byte 8 (* 8 (- 7 i))) sec)))
-         (%write-ext buf -1 data))))))
+    (unless (and (integerp sec) (<= (- (expt 2 63)) sec (1- (expt 2 63))))
+      (error 'messagepack-encode-error
+             :message (format nil "timestamp seconds ~S not a signed 64-bit integer" sec)))
+    (unless (and (integerp nsec) (<= 0 nsec 999999999))
+      (error 'messagepack-encode-error
+             :message (format nil "timestamp nanoseconds ~S not in 0..999999999" nsec)))
+    (flet ((ext (n value)
+             (let ((data (make-array n :element-type '(unsigned-byte 8))))
+               (dotimes (i n)
+                 (setf (aref data i) (ldb (byte 8 (* 8 (- n 1 i))) value)))
+               (%write-ext buf -1 data))))
+      (cond
+        ((and (zerop nsec) (<= 0 sec #xffffffff)) (ext 4 sec))
+        ((<= 0 sec #x3ffffffff) (ext 8 (logior (ash nsec 34) sec)))
+        (t (ext 12 (logior (ash nsec 64) (ldb (byte 64 0) sec))))))))
 
 #+sbcl
 (defun %write-float (buf value)
@@ -173,8 +177,9 @@
      (error 'messagepack-encode-error
             :message (format nil "cannot encode ~S" (type-of value))))))
 
-(defstruct (%reader (:conc-name %r-) (:constructor %make-reader (octets &optional (index 0))))
-  octets index)
+(defstruct (%reader (:conc-name %r-)
+                    (:constructor %make-reader (octets &optional (index 0) max-depth)))
+  octets index max-depth (depth 0))
 
 (defun %need (reader n)
   (unless (<= (+ (%r-index reader) n) (length (%r-octets reader)))
@@ -221,18 +226,23 @@
   (error 'messagepack-parse-error :message "MessagePack float decode requires SBCL in 0.1.0"))
 
 (defun %decode-timestamp (data)
-  (ecase (length data)
-    (4
-     (make-msgpack-timestamp (%read-be (%make-reader data) 4)))
-    (8
-     (let ((packed (%read-be (%make-reader data) 8)))
-       (make-msgpack-timestamp (logand packed #x3ffffffff)
-                               (ash packed -34))))
-    (12
-     (let ((r (%make-reader data)))
-       (let ((nsec (%read-be r 4))
-             (sec (%read-be r 8)))
-         (make-msgpack-timestamp sec nsec))))))
+  (flet ((nanoseconds (n)
+           (if (< n 1000000000)
+               n
+               (error 'messagepack-parse-error
+                      :message (format nil "timestamp nanoseconds ~D over 999999999" n)))))
+    (let ((r (%make-reader data)))
+      (case (length data)
+        (4 (make-msgpack-timestamp (%read-be r 4) 0))
+        (8 (let ((packed (%read-be r 8)))
+             (make-msgpack-timestamp (ldb (byte 34 0) packed)
+                                     (nanoseconds (ash packed -34)))))
+        (12 (let* ((nsec (%read-be r 4))
+                   (sec (%sign64 (%read-be r 8))))
+              (make-msgpack-timestamp sec (nanoseconds nsec))))
+        (t (error 'messagepack-parse-error
+                  :message (format nil "timestamp ext of ~D bytes (not 4, 8 or 12)"
+                                   (length data))))))))
 
 (defun %read-ext (reader n)
   (let* ((type (%sign8 (%read-byte reader)))
@@ -241,25 +251,103 @@
         (%decode-timestamp data)
         (make-msgpack-ext type data))))
 
+(defun %utf8 (octets)
+  (handler-case (babel:octets-to-string octets :encoding :utf-8)
+    (babel-encodings:character-decoding-error (e)
+      (error 'messagepack-parse-error :message "invalid UTF-8 in str" :cause e))))
+
+(defun %skip-items (reader count)
+  "Step over COUNT items without building them and without recursion."
+  (flet ((skip (n)
+           (%need reader n)
+           (incf (%r-index reader) n)))
+    (loop while (plusp count)
+          do (decf count)
+             (let ((b (%read-byte reader)))
+               (cond
+                 ((or (<= b #x7f) (>= b #xe0)))
+                 ((<= #x80 b #x8f) (incf count (* 2 (logand b #x0f))))
+                 ((<= #x90 b #x9f) (incf count (logand b #x0f)))
+                 ((<= #xa0 b #xbf) (skip (logand b #x1f)))
+                 (t
+                  (case b
+                    ((#xc0 #xc2 #xc3))
+                    ((#xc4 #xd9) (skip (%read-byte reader)))
+                    ((#xc5 #xda) (skip (%read-be reader 2)))
+                    ((#xc6 #xdb) (skip (%read-be reader 4)))
+                    (#xc7 (skip (1+ (%read-byte reader))))
+                    (#xc8 (skip (1+ (%read-be reader 2))))
+                    (#xc9 (skip (1+ (%read-be reader 4))))
+                    ((#xcc #xd0) (skip 1))
+                    ((#xcd #xd1) (skip 2))
+                    ((#xca #xce #xd2) (skip 4))
+                    ((#xcb #xcf #xd3) (skip 8))
+                    (#xd4 (skip 2))
+                    (#xd5 (skip 3))
+                    (#xd6 (skip 5))
+                    (#xd7 (skip 9))
+                    (#xd8 (skip 17))
+                    (#xdc (incf count (%read-be reader 2)))
+                    (#xdd (incf count (%read-be reader 4)))
+                    (#xde (incf count (* 2 (%read-be reader 2))))
+                    (#xdf (incf count (* 2 (%read-be reader 4))))
+                    (t (%unused-byte b)))))))))
+
+(defun %unused-byte (b)
+  (error 'messagepack-parse-error
+         :message (format nil "type byte #x~2,'0x is never used" b)))
+
+(defun %container (reader items function)
+  "Call FUNCTION to read a container of ITEMS items one level deeper. Past
+the reader's max depth signal MESSAGEPACK-PARSE-LIMIT-ERROR, with a USE-VALUE
+restart that skips the container and returns the value."
+  (let ((max (%r-max-depth reader))
+        (depth (1+ (%r-depth reader))))
+    (when (and max (> depth max))
+      (restart-case (error 'messagepack-parse-limit-error
+                           :limit :max-depth :value max
+                           :message (format nil "max-depth ~d exceeded" max))
+        (use-value (value)
+          :report "Use a value in place of the item nested too deep."
+          :interactive (lambda ()
+                         (format *query-io* "Value (read with CL:READ): ")
+                         (force-output *query-io*)
+                         (list (read *query-io*)))
+          (%skip-items reader items)
+          (return-from %container value))))
+    (setf (%r-depth reader) depth)
+    (prog1 (funcall function)
+      (setf (%r-depth reader) (1- depth)))))
+
+(defun %read-array (reader n)
+  ;; Every item takes at least one byte: check before allocating.
+  (%need reader n)
+  (%container reader n
+              (lambda ()
+                (let ((out (make-array n)))
+                  (dotimes (i n out)
+                    (setf (aref out i) (decode-item reader)))))))
+
+(defun %read-map (reader n)
+  (%need reader (* 2 n))
+  (%container reader (* 2 n)
+              (lambda ()
+                (let ((ht (make-hash-table :test #'equal)))
+                  (dotimes (i n ht)
+                    (let* ((k (decode-item reader))
+                           (v (decode-item reader)))
+                      (setf (gethash k ht) v)))))))
+
 (defun decode-item (reader)
   (let ((b (%read-byte reader)))
     (cond
       ((<= b #x7f) b)
       ((>= b #xe0) (%sign8 b))
-      ((<= #x80 b #x8f)
-       (let ((ht (make-hash-table :test #'equal)))
-         (dotimes (i (logand b #x0f) ht)
-           (let ((k (decode-item reader))
-                 (v (decode-item reader)))
-             (setf (gethash k ht) v)))))
-      ((<= #x90 b #x9f)
-       (let ((out (make-array (logand b #x0f))))
-         (dotimes (i (length out) out)
-           (setf (aref out i) (decode-item reader)))))
-      ((<= #xa0 b #xbf)
-       (babel:octets-to-string (%read-bytes reader (logand b #x1f)) :encoding :utf-8))
+      ((<= #x80 b #x8f) (%read-map reader (logand b #x0f)))
+      ((<= #x90 b #x9f) (%read-array reader (logand b #x0f)))
+      ((<= #xa0 b #xbf) (%utf8 (%read-bytes reader (logand b #x1f))))
       (t
-       (ecase b
+       (case b
          (#xc0 :null)
          (#xc2 nil)
          (#xc3 t)
@@ -285,35 +373,23 @@
          (#xd6 (%read-ext reader 4))
          (#xd7 (%read-ext reader 8))
          (#xd8 (%read-ext reader 16))
-         (#xd9 (babel:octets-to-string (%read-bytes reader (%read-byte reader)) :encoding :utf-8))
-         (#xda (babel:octets-to-string (%read-bytes reader (%read-be reader 2)) :encoding :utf-8))
-         (#xdb (babel:octets-to-string (%read-bytes reader (%read-be reader 4)) :encoding :utf-8))
-         (#xdc
-          (let ((out (make-array (%read-be reader 2))))
-            (dotimes (i (length out) out)
-              (setf (aref out i) (decode-item reader)))))
-         (#xdd
-          (let ((out (make-array (%read-be reader 4))))
-            (dotimes (i (length out) out)
-              (setf (aref out i) (decode-item reader)))))
-         (#xde
-          (let ((n (%read-be reader 2))
-                (ht (make-hash-table :test #'equal)))
-            (dotimes (i n ht)
-              (setf (gethash (decode-item reader) ht) (decode-item reader)))))
-         (#xdf
-          (let ((n (%read-be reader 4))
-                (ht (make-hash-table :test #'equal)))
-            (dotimes (i n ht)
-              (setf (gethash (decode-item reader) ht) (decode-item reader))))))))))
+         (#xd9 (%utf8 (%read-bytes reader (%read-byte reader))))
+         (#xda (%utf8 (%read-bytes reader (%read-be reader 2))))
+         (#xdb (%utf8 (%read-bytes reader (%read-be reader 4))))
+         (#xdc (%read-array reader (%read-be reader 2)))
+         (#xdd (%read-array reader (%read-be reader 4)))
+         (#xde (%read-map reader (%read-be reader 2)))
+         (#xdf (%read-map reader (%read-be reader 4)))
+         (t (%unused-byte b)))))))
 
 (defun encode-messagepack (value)
   (let ((buf (%u8 64)))
     (encode-value value buf)
     (coerce buf '(simple-array (unsigned-byte 8) (*)))))
 
-(defun decode-messagepack (octets)
-  (let ((reader (%make-reader octets)))
+(defun decode-messagepack (octets &key (max-depth *messagepack-max-depth*))
+  (check-type max-depth (or null (integer 0)))
+  (let ((reader (%make-reader octets 0 max-depth)))
     (prog1 (decode-item reader)
       (unless (= (%r-index reader) (length octets))
         (error 'messagepack-parse-error :message "trailing MessagePack bytes")))))
