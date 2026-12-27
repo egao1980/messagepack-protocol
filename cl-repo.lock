@@ -8,18 +8,28 @@
  (:system "binary-protocol" :version "0.3.0" :index-digest
   "sha256:7a97cf378f2e999bce9ccad68fa0946452866ef9218af5f2fd884d064cb1f8d7"
   :registry "https://ghcr.io")
- (:system "concurrency-protocol" :version "0.1.0" :index-digest
-  "sha256:fab5ffba7e8f804a3a2cd859c8bbb7be603c86dec0540cfa7392d67bedd326dc"
+ (:system "bordeaux-threads" :version "0.9.4.1" :index-digest
+  "sha256:6aea44ac7fd7d2f0275fc6639b689f70431e51846f9faa2422f290e7a845463a"
+  :registry "https://ghcr.io" :lisps ("abcl"))
+ (:system "concurrency-protocol" :version "0.4.1" :index-digest
+  "sha256:dbbce90e839aaa288f69807dd210aef11e290d1050873bf2ed9f3b0def9b2bde"
   :registry "https://ghcr.io")
+ (:system "dissect" :version "1.0.0" :index-digest
+  "sha256:64c43441ed71b129ec7972e9f62279bfdb0c781a1c95441e781be98732ad9c6b"
+  :registry "https://ghcr.io" :lisps ("abcl"))
  (:system "documentation-utils" :version "1.2.0" :index-digest
   "sha256:0523117faf38ab3937c0232840b5b45cdffb2b8f8a9858fc4492052ab681fd52"
   :registry "https://ghcr.io")
- (:system "encoding-protocol" :version "0.19.0" :index-digest
-  "sha256:4c523951c7777cbce344dadd7b2612c415dd0c946acd2aca0aedcb9bf3d3cb9f"
-  :registry "https://ghcr.io")
+ (:system "encoding-protocol" :version "0.26.1" :index-digest
+  "sha256:1d66ad0e1271409ecd7ee26c65d1a9fa785a809eb13e45b9b3517e86b3acf8e8"
+  :registry "https://ghcr.io" :source-digest
+  "sha256:d0d22f1c15e95cf4eed4c5a8ff47b2f10fab6e0c23d919549b934d6dc54e305d")
  (:system "float-features" :version "1.1.0.1" :index-digest
   "sha256:bba0dbaac4f3c13eb897202c0c7ccc9dc3284949a4f2842fd2ee37692bc87b85"
   :registry "https://ghcr.io")
+ (:system "global-vars" :version "1.0.0" :index-digest
+  "sha256:2ee2b7ba9d2cc298cb8d4556822c7aded9437e3ce080e1162f9da5c3a5ac0fd7"
+  :registry "https://ghcr.io" :lisps ("abcl"))
  (:system "process-protocol" :version "0.14.0" :index-digest
   "sha256:9bb820b4be59f192d88126bab0965979692d8424685aaacf85fd9e114f4fc22d"
   :registry "https://ghcr.io")
@@ -32,11 +42,14 @@
  (:system "serdes-protocol" :version "0.5.0" :index-digest
   "sha256:2f1bad05cb1ddf3060ab7442a77bfa4860fad04050e29ba3a6cd625765600d94"
   :registry "https://ghcr.io")
- (:system "trivial-features" :version "1.0.1" :index-digest
-  "sha256:15c8878cf6a4bc3ec0caee8cd71928e27d2142c53850034c8195a0006e08f920"
+ (:system "trivial-features" :version "1.0.2" :index-digest
+  "sha256:433c8dcbd97c2124d8892a31add7e5bcffdc0bfa5ede0790585903133beaafe8"
   :registry "https://ghcr.io")
- (:system "trivial-gray-streams" :version "2.1" :index-digest
-  "sha256:3e24b9712a66f2325b95c553d2da0e975a3646751bb061076e1b3248e22a3534"
+ (:system "trivial-garbage" :version "0.21.2" :index-digest
+  "sha256:2102aeefb7576aa2c30db2cacc83509cde10782ca7ff7aafad214d3d4b8b487a"
+  :registry "https://ghcr.io" :lisps ("abcl"))
+ (:system "trivial-gray-streams" :version "2.1.0.1" :index-digest
+  "sha256:1f7be86321371fe6541d1e721e6785104b78e6648c48bbd385bba21b6e4dbb99"
   :registry "https://ghcr.io")
  (:system "trivial-indent" :version "1.0.0" :index-digest
   "sha256:a63f3d912658577fd0acf20e84709766f06e6a70922761a02d0200b65d3d1878"
@@ -44,4 +57,23 @@
 ;;; the project files this lock was resolved from
 (:inputs
  (("messagepack-protocol.asd"
-   "sha256:b4d58aabe3915518d4af1a755b507b3bc592eb3676232d7b2451d018c00dd5e1")))
+   "sha256:ac4232272f3b0710304df39f79e6eebbdc9e275ee14cbca1620edb128d6130fa")))
+;;; the Lisps this lock was resolved for, with their features
+(:lisps
+ (("sbcl" :features
+   (:cl+ssl-homebrew-arm64-found :cl+ssl-foreign-libs-already-loaded
+    :idna-unicode :cl-unicode :split-sequence :cl-ppcre :bordeaux-threads
+    :global-vars :cffi :flexi-streams :sbcl-uses-sb-rotate-byte :thread-support
+    :asdf3.3 :asdf3.2 :asdf3.1 :asdf3 :asdf2 :asdf :os-macosx :os-unix
+    :non-base-chars-exist-p :asdf-unicode :ros.script :ros.init
+    :arena-allocator :arm64 :gencgc :64-bit :ansi-cl :bsd :common-lisp :darwin
+    :ieee-floating-point :little-endian :mach-o :package-local-nicknames
+    :sb-core-compression :sb-ldb :sb-package-locks :sb-thread :sb-unicode :sbcl
+    :unix)
+   :systems nil)
+  ("abcl" :features
+   (:asdf3.3 :asdf3.2 :asdf3.1 :asdf3 :asdf2 :asdf :os-macosx :os-unix
+    :asdf-unicode :ros.init :nio :virtual-threads :aarch64 :unix :darwin
+    :java-27 :jvm-27.0.1.1 :armedbear :abcl :common-lisp :ansi-cl :cdr6 :mop
+    :package-local-nicknames)
+   :systems ("asdf" "asdf-package-system" "uiop"))))
