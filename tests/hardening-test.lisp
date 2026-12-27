@@ -30,6 +30,25 @@ less than BYTES (SBCL; elsewhere T), and whether it took less than SECONDS."
              (< (- (get-internal-real-time) start)
                 (* ,seconds internal-time-units-per-second)))))
 
+;;; #9: floats on every implementation, by their bits: extremes, -0.0,
+;;; infinities, subnormals, NaN sign and payload.
+(deftest-parametrize float-bytes
+    ((hex size)
+     :rows '(("ca00000000" 32) ("ca80000000" 32) ("ca3fc00000" 32) ("ca00000001" 32)
+             ("ca807fffff" 32) ("ca7f7fffff" 32) ("ca7f800000" 32) ("caff800000" 32)
+             ("ca7fc00000" 32) ("caffc12345" 32) ("ca7f800001" 32)
+             ("cb0000000000000000" 64) ("cb8000000000000000" 64)
+             ("cb3ff199999999999a" 64) ("cbc010666666666666" 64)
+             ("cb0000000000000001" 64) ("cb800fffffffffffff" 64)
+             ("cb7fefffffffffffff" 64) ("cb7ff0000000000000" 64)
+             ("cbfff0000000000000" 64) ("cb7ff8000000000000" 64)
+             ("cbfff8000012345678" 64) ("cb7ff0000000000001" 64)))
+  (let ((x (decode (%hex hex))))
+    (ok (typep x (if (= size 32) 'single-float 'double-float)))
+    (ok (= (parse-integer hex :start 2 :radix 16) (binary-protocol:float-bits x size))
+        "the value")
+    (ok (equalp (%hex hex) (encode x)) "the bytes again")))
+
 (deftest timestamp-msgpack-python-vectors
   (dolist (row (%fixture-rows "timestamps.txt"))
     (destructuring-bind (s ns hex) row
