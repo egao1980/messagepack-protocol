@@ -5,11 +5,20 @@
  (:system "babel" :version "0.5.0" :index-digest
   "sha256:e163898ebbfdf2a26b9ce63823e0c4312e122ff4ed6e202150760e0ce9534150"
   :registry "https://ghcr.io")
+ (:system "binary-protocol" :version "0.3.0" :index-digest
+  "sha256:7a97cf378f2e999bce9ccad68fa0946452866ef9218af5f2fd884d064cb1f8d7"
+  :registry "https://ghcr.io")
  (:system "concurrency-protocol" :version "0.1.0" :index-digest
   "sha256:fab5ffba7e8f804a3a2cd859c8bbb7be603c86dec0540cfa7392d67bedd326dc"
   :registry "https://ghcr.io")
+ (:system "documentation-utils" :version "1.2.0" :index-digest
+  "sha256:0523117faf38ab3937c0232840b5b45cdffb2b8f8a9858fc4492052ab681fd52"
+  :registry "https://ghcr.io")
  (:system "encoding-protocol" :version "0.19.0" :index-digest
   "sha256:4c523951c7777cbce344dadd7b2612c415dd0c946acd2aca0aedcb9bf3d3cb9f"
+  :registry "https://ghcr.io")
+ (:system "float-features" :version "1.1.0.1" :index-digest
+  "sha256:bba0dbaac4f3c13eb897202c0c7ccc9dc3284949a4f2842fd2ee37692bc87b85"
   :registry "https://ghcr.io")
  (:system "process-protocol" :version "0.14.0" :index-digest
   "sha256:9bb820b4be59f192d88126bab0965979692d8424685aaacf85fd9e114f4fc22d"
@@ -28,8 +37,11 @@
   :registry "https://ghcr.io")
  (:system "trivial-gray-streams" :version "2.1" :index-digest
   "sha256:3e24b9712a66f2325b95c553d2da0e975a3646751bb061076e1b3248e22a3534"
+  :registry "https://ghcr.io")
+ (:system "trivial-indent" :version "1.0.0" :index-digest
+  "sha256:a63f3d912658577fd0acf20e84709766f06e6a70922761a02d0200b65d3d1878"
   :registry "https://ghcr.io"))
 ;;; the project files this lock was resolved from
 (:inputs
  (("messagepack-protocol.asd"
-   "sha256:afdcfa2fbdce7f8c00e8fe66788fcf0a4fc37760ef189483b86f5d06fc7538d2")))
+   "sha256:b4d58aabe3915518d4af1a755b507b3bc592eb3676232d7b2451d018c00dd5e1")))

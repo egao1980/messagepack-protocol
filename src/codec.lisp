@@ -89,22 +89,14 @@ control stack.")
         ((<= 0 sec #x3ffffffff) (ext 8 (logior (ash nsec 34) sec)))
         (t (ext 12 (logior (ash nsec 64) (ldb (byte 64 0) sec))))))))
 
-#+sbcl
 (defun %write-float (buf value)
-  (if (typep value 'single-float)
-      (let ((bits (sb-kernel:single-float-bits value)))
-        (%push buf #xca)
-        (%push-be buf (logand bits #xffffffff) 4))
-      (let ((hi (sb-kernel:double-float-high-bits (float value 1.0d0)))
-            (lo (sb-kernel:double-float-low-bits (float value 1.0d0))))
-        (%push buf #xcb)
-        (%push-be buf (logand hi #xffffffff) 4)
-        (%push-be buf lo 4))))
-
-#-sbcl
-(defun %write-float (buf value)
-  (declare (ignore buf value))
-  (error 'messagepack-encode-error :message "MessagePack float encode requires SBCL in 0.1.0"))
+  "VALUE as float 32 when it is a single float, else as float 64."
+  (multiple-value-bind (type size value)
+      (if (typep value 'single-float)
+          (values #xca 4 value)
+          (values #xcb 8 (float value 1d0)))
+    (%push buf type)
+    (%push-be buf (binary-protocol:float-bits value (* 8 size)) size)))
 
 (defun encode-value (value buf)
   (cond
@@ -206,24 +198,6 @@ control stack.")
 (defun %sign16 (n) (if (> n 32767) (- n 65536) n))
 (defun %sign32 (n) (if (> n #x7fffffff) (- n (ash 1 32)) n))
 (defun %sign64 (n) (if (> n #x7fffffffffffffff) (- n (ash 1 64)) n))
-
-#+sbcl
-(defun %decode-single (bits)
-  (sb-kernel:make-single-float (%sign32 bits)))
-
-#+sbcl
-(defun %decode-double (hi lo)
-  (sb-kernel:make-double-float (%sign32 hi) lo))
-
-#-sbcl
-(defun %decode-single (bits)
-  (declare (ignore bits))
-  (error 'messagepack-parse-error :message "MessagePack float decode requires SBCL in 0.1.0"))
-
-#-sbcl
-(defun %decode-double (hi lo)
-  (declare (ignore hi lo))
-  (error 'messagepack-parse-error :message "MessagePack float decode requires SBCL in 0.1.0"))
 
 (defun %decode-timestamp (data)
   (flet ((nanoseconds (n)
@@ -357,9 +331,8 @@ restart that skips the container and returns the value."
          (#xc7 (let ((n (%read-byte reader))) (%read-ext reader n)))
          (#xc8 (let ((n (%read-be reader 2))) (%read-ext reader n)))
          (#xc9 (let ((n (%read-be reader 4))) (%read-ext reader n)))
-         (#xca (%decode-single (%read-be reader 4)))
-         (#xcb (let ((hi (%read-be reader 4)) (lo (%read-be reader 4)))
-                 (%decode-double hi lo)))
+         (#xca (binary-protocol:bits-float (%read-be reader 4) 32))
+         (#xcb (binary-protocol:bits-float (%read-be reader 8) 64))
          (#xcc (%read-byte reader))
          (#xcd (%read-be reader 2))
          (#xce (%read-be reader 4))
