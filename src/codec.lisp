@@ -98,6 +98,13 @@ control stack.")
     (%push buf type)
     (%push-be buf (binary-protocol:float-bits value (* 8 size)) size)))
 
+;;; Text goes through encoding-protocol: ABCL holds a code point past U+FFFF as
+;;; two characters, which Babel writes and reads wrong (#11).
+(defun %utf8-octets (string)
+  (handler-case (encoding-protocol:encode string :encoding :utf-8)
+    (encoding-protocol:encoding-error (e)
+      (error 'messagepack-encode-error :message "a string with no UTF-8 form" :cause e))))
+
 (defun encode-value (value buf)
   (cond
     ((eq value :null) (%push buf #xc0))
@@ -123,7 +130,7 @@ control stack.")
        (t (error 'messagepack-encode-error :message "integer out of MessagePack range"))))
     ((floatp value) (%write-float buf value))
     ((stringp value)
-     (let* ((octets (babel:string-to-octets value :encoding :utf-8))
+     (let* ((octets (%utf8-octets value))
             (n (length octets)))
        (cond
          ((<= n 31) (%push buf (logior #xa0 n)))
@@ -226,8 +233,8 @@ control stack.")
         (make-msgpack-ext type data))))
 
 (defun %utf8 (octets)
-  (handler-case (babel:octets-to-string octets :encoding :utf-8)
-    (babel-encodings:character-decoding-error (e)
+  (handler-case (encoding-protocol:decode-octets octets :encoding :utf-8)
+    (encoding-protocol:encoding-error (e)
       (error 'messagepack-parse-error :message "invalid UTF-8 in str" :cause e))))
 
 (defun %skip-items (reader count)
